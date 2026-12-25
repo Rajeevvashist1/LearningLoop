@@ -13,6 +13,7 @@
 <header>
   <button id="home" class="ghost">Learning Loop</button>
   <span id="status" role="status"></span>
+  <select id="lang" aria-label="Explanation language"><option>English</option><option>Hinglish</option></select>
   <button id="settingsBtn">AI settings</button>
 </header>
 
@@ -26,7 +27,7 @@
   <ol>
     <li>Connect at least one AI in "AI settings".</li>
     <li>Open a GitHub link or a ZIP.</li>
-    <li>Read chapter 1, fly over the 3D map, then learn the orange files one by one.</li>
+    <li>Watch the journey in the 3D world, then read the book at your own speed.</li>
   </ol>
   <p class="hint">Code you open is sent to the AI services you connect. Free tiers may use it for training. Do not load private or company code.</p>
 </main>
@@ -34,9 +35,9 @@
 <div id="work" hidden>
   <div class="bar"><h1 id="title"></h1><span id="progress"></span><progress id="bar" value="0" max="1"></progress></div>
   <nav>
+    <button data-tab="world">3D world</button>
     <button data-tab="overview">Project</button>
-    <button data-tab="map">3D map</button>
-    <button data-tab="files">Chapters</button>
+    <button data-tab="files">Book</button>
     <button data-tab="libs">Libraries</button>
   </nav>
   <main id="view"></main>

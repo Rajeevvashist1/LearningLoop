@@ -1,4 +1,4 @@
-import { analyze, libraries } from './analyze.js';
+import { analyze, libraries, isCode } from './analyze.js';
 import { loadGitHub, loadZip } from './repo.js';
 import { PROVIDERS, Router, listModels, defaultModel, LimitError } from './llm.js';
 import * as L from './lessons.js';
@@ -19,7 +19,7 @@ function h(tag, props = {}, ...kids) {
 const rich = text => String(text || '').split(/(`[^`\n]+`)/).map(s => s.startsWith('`') && s.endsWith('`') && s.length > 2 ? h('code', {}, s.slice(1, -1)) : s);
 const p = (text, cls) => h('p', { className: cls || '' }, rich(text));
 
-let repo = null, libs = [], city = null, current = null, tab = 'overview', queueOn = false;
+let repo = null, libs = [], city = null, current = null, tab = 'world', queueOn = false;
 let config = local.get('config', {});
 const router = new Router(() => config, { onStatus: msg => say(msg) });
 
@@ -34,7 +34,7 @@ function progress() {
   if (!repo) return;
   const s = doneSet(), core = repo.files.filter(f => f.core);
   const n = core.filter(f => s.has(f.path)).length;
-  $('#progress').textContent = `Important files understood: ${n}/${core.length}`;
+  $('#progress').textContent = `Main files understood: ${n}/${core.length}`;
   $('#bar').max = core.length || 1; $('#bar').value = n;
 }
 async function busy(button, work) {
@@ -82,15 +82,15 @@ async function open_(loader) {
   $('#start').hidden = true; $('#work').hidden = false;
   $('#title').textContent = repo.name;
   say(`${repo.files.length} files loaded.` + (got.left > 0 ? ` ${got.left} more were skipped (size limit).` : '') + (got.failed ? ` ${got.failed} failed to download.` : ''));
-  progress(); go('overview');
+  route = null; routeFor = ''; progress(); go('world');
 }
 
 // ---------- views ----------
 function go(name) {
   tab = name;
-  city?.dispose(); city = null;
+  city?.dispose(); city = null; speechSynthesis?.cancel(); clearTimeout(timer); playing = false;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  ({ overview, map, files, libs: libraryView }[name])();
+  ({ overview, world, files, libs: libraryView }[name])();
 }
 const view = (...kids) => $('#view').replaceChildren(...kids.flat().filter(Boolean));
 
@@ -127,39 +127,115 @@ async function overview() {
     h('h3', {}, 'Structure'), tree());
 }
 
-function map() {
-  const host = h('div', { id: 'city' });
-  view(h('h2', {}, '3D map'),
-    h('p', {}, 'Each building is a file. Taller means more lines. Orange: important. Blue: other code. Grey: settings and text. Green: understood. Drag to turn, scroll to zoom, click to open.'),
-    h('div', { className: 'row' },
-      h('button', { onclick: e => { e.target.textContent = city?.tour() ? 'Stop tour' : 'Start guided tour'; } }, 'Start guided tour')),
-    host);
-  import('./city.js').then(({ buildCity }) => {
-    if (tab !== 'map' || !host.isConnected) return;
-    const s = doneSet();
-    city = buildCity(host, repo.files, { isDone: x => s.has(x), onOpen: openFile });
+// ---------- the 3D world ----------
+let timer = 0, playing = false, stopAt = 0, voice = local.get('voice', true), route = null, routeFor = '';
+
+function speak(text, done) {
+  clearTimeout(timer); window.speechSynthesis?.cancel();
+  // Without a voice, the next step waits long enough to read the subtitle.
+  const wait = () => { timer = setTimeout(done, 2500 + text.length * 55); };
+  if (!voice || !window.speechSynthesis) return wait();
+  const parts = text.replace(/`/g, '').match(/[^.!?।]+[.!?।]*/g) || [text];
+  let heard = false, left = parts.length;
+  for (const part of parts) {
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = local.get('lang', 'English') === 'Hinglish' ? 'en-IN' : 'en-US'; u.rate = 0.95;
+    u.onstart = () => { heard = true; clearTimeout(timer); };
+    u.onend = () => { if (--left === 0) done(); };
+    speechSynthesis.speak(u);
+  }
+  // Some computers have no voice installed; do not get stuck there.
+  timer = setTimeout(() => { if (!heard) { speechSynthesis.cancel(); done(); } }, 2500 + text.length * 55);
+}
+
+function world() {
+  const mine = repo;
+  if (routeFor !== mine.name + local.get('lang', 'English')) { route = L.basicJourney(mine); routeFor = mine.name + local.get('lang', 'English'); stopAt = 0; }
+  const host = h('div', { id: 'world' });
+  const sub = h('p', { id: 'sub', 'aria-live': 'polite' }), head = h('b', {}), where = h('small', {}), concept = h('small', {});
+  const peek = h('div', { id: 'peek' });
+  const question = h('p', { className: 'hint' });
+  const playBtn = h('button', { onclick: () => { playing = !playing; playBtn.textContent = playing ? '❚❚ Pause' : '▶ Play'; if (playing) show(stopAt); else { clearTimeout(timer); speechSynthesis?.cancel(); } } }, '▶ Play');
+  const show = i => {
+    if (!route.stops.length) { sub.textContent = 'No code files were found to travel through.'; return; }
+    stopAt = (i + route.stops.length) % route.stops.length;
+    const s = route.stops[stopAt], file = mine.files.find(f => f.path === s.file);
+    city?.go?.(stopAt);
+    question.textContent = route.basic ? route.question + '. Press "Create story" for the real journey of a user action.' : 'Journey: ' + route.question;
+    where.textContent = `Stop ${stopAt + 1} of ${route.stops.length} · ${s.file}`;
+    head.textContent = s.title; sub.replaceChildren(...rich(s.say)); concept.textContent = s.concept ? 'Study topic: ' + s.concept : '';
+    peek.replaceChildren(h('details', {}, h('summary', {}, 'See the code here'), codeBlock(file, s.start, s.end)),
+      h('button', { className: 'ghost', onclick: () => openFile(s.file) }, 'Open full chapter'));
+    speechSynthesis?.cancel(); clearTimeout(timer);
+    if (playing) speak(`${s.title}. ${s.say}`, () => {
+      if (stopAt === route.stops.length - 1) { playing = false; playBtn.textContent = '▶ Play again'; stopAt = 0; }
+      else show(stopAt + 1);
+    });
+  };
+  const draw = mode => import('./world.js').then(({ buildJourney, buildAll }) => {
+    if (tab !== 'world' || !host.isConnected) return;
+    city?.dispose();
+    const done = doneSet();
+    if (mode === 'all') city = buildAll(host, mine.files.filter(f => isCode(f.path)), { isDone: x => done.has(x), onOpen: openFile });
+    else city = buildJourney(host, route.stops, { onPick: show });
     host.dataset.count = city.count;
-  }).catch(e => { host.textContent = '3D is not available on this device. Use the Files tab.'; console.error(e); });
+    if (mode !== 'all') show(stopAt);
+  }).catch(e => { host.textContent = '3D is not available on this computer. The subtitles below still work.'; console.error(e); show(stopAt); });
+
+  const player = h('div', { className: 'player' },
+    where, head, sub, concept,
+    h('div', { className: 'row' },
+      h('button', { className: 'ghost', onclick: () => show(stopAt - 1) }, '◀ Back'), playBtn,
+      h('button', { className: 'ghost', onclick: () => show(stopAt + 1) }, 'Next ▶'),
+      h('label', {}, h('input', { type: 'checkbox', checked: voice, onchange: e => { voice = e.target.checked; local.set('voice', voice); if (playing) show(stopAt); else speechSynthesis?.cancel(); } }), ' Voice')),
+    peek);
+  view(question,
+    h('div', { className: 'row' },
+      h('button', { onclick: e => busy(e.target, async () => { say('Creating the story…'); const r = await L.journey(router, store, mine); if (repo !== mine) return; route = r; stopAt = 0; say('Story ready. Press Play.'); if (tab === 'world') draw('journey'); }) }, '✨ Create story'),
+      h('button', { className: 'ghost', onclick: () => { player.hidden = false; draw('journey'); } }, 'Journey'),
+      h('button', { className: 'ghost', onclick: () => { playing = false; playBtn.textContent = '▶ Play'; clearTimeout(timer); speechSynthesis?.cancel(); player.hidden = true; question.textContent = 'Every code file. Folders are islands. Drag to look around, click a file to open its chapter.'; draw('all'); } }, 'Explore all files'),
+      h('button', { className: 'ghost', onclick: () => city?.home() }, 'See everything')),
+    host, player);
+  draw('journey');
 }
 
 function openFile(path) { current = path; go('files'); }
 
+// Parts of the book: the main path first, then one part per folder.
+function bookParts() {
+  const code = repo.files.filter(f => isCode(f.path));
+  const parts = [['Start here: the main files', code.filter(f => f.core)]];
+  const folders = new Map();
+  for (const f of code.filter(f => !f.core)) {
+    const dir = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : 'main folder';
+    if (!folders.has(dir)) folders.set(dir, []);
+    folders.get(dir).push(f);
+  }
+  for (const [dir, list] of [...folders].sort((a, b) => a[0].localeCompare(b[0]))) parts.push([dir, list]);
+  return parts.filter(x => x[1].length);
+}
+
 function files() {
   const s = doneSet();
-  const list = h('ol', { id: 'list' }, repo.files.map(f => h('li', {},
-    h('button', { className: 'link' + (f.core ? ' core' : '') + (f.path === current ? ' on' : ''), onclick: () => openFile(f.path) }, (s.has(f.path) ? '✓ ' : '') + f.path))));
+  const parts = bookParts();
+  const other = repo.files.filter(f => !isCode(f.path));
+  const chosen = repo.files.find(f => f.path === current) || parts[0]?.[1][0] || repo.files[0];
+  const item = f => h('li', {}, h('button', { className: 'link' + (f.path === chosen.path ? ' on' : ''), title: f.path, onclick: () => openFile(f.path) }, (s.has(f.path) ? '✓ ' : '') + f.path.split('/').pop()));
+  const list = h('div', { id: 'list' },
+    parts.map(([name, group], i) => h('details', { open: i === 0 || group.includes(chosen) }, h('summary', {}, `Part ${i + 1}. ${name} (${group.length})`), h('ul', {}, group.map(item)))),
+    other.length ? h('details', { open: other.includes(chosen) }, h('summary', {}, `Data, documents and settings (${other.length})`), h('ul', {}, other.map(item))) : null);
   const pane = h('section', { id: 'lesson' });
   view(h('div', { className: 'row' },
-    h('button', { onclick: e => writeAll(e.target) }, queueOn ? 'Stop writing' : 'Write all important chapters'),
+    h('button', { onclick: e => writeAll(e.target) }, queueOn ? 'Stop writing' : 'Write the whole book'),
     h('button', { className: 'ghost', onclick: () => exportBook().catch(fail) }, 'Download my book (.md)')),
     h('div', { className: 'split' }, list, pane));
-  lessonPane(pane, repo.files.find(f => f.path === current) || repo.files[0]);
+  lessonPane(pane, chosen);
 }
 
 async function writeAll(button) {
-  if (queueOn) { queueOn = false; button.textContent = 'Write all important chapters'; return say('Stopping after the current file.'); }
+  if (queueOn) { queueOn = false; button.textContent = 'Write the whole book'; return say('Stopping after the current file.'); }
   queueOn = true; button.textContent = 'Stop writing';
-  const mine = repo, core = mine.files.filter(f => f.core);
+  const mine = repo, core = bookParts().flatMap(x => x[1]);
   let i = 0, failed = 0;
   for (const f of core) {
     if (!queueOn || repo !== mine) break;
@@ -172,7 +248,7 @@ async function writeAll(button) {
   }
   const stopped = !queueOn;
   queueOn = false;
-  if (repo === mine) { say(stopped ? 'Stopped. Finished chapters are saved.' : failed ? `Done, but ${failed} files failed. Press again to retry them.` : 'All important chapters are ready.', failed > 0); if (tab === 'files') go('files'); }
+  if (repo === mine) { say(stopped ? 'Stopped. Finished chapters are saved.' : failed ? `Done, but ${failed} files failed. Press again to retry them.` : 'The whole book is ready.', failed > 0); if (tab === 'files') go('files'); }
 }
 
 function codeBlock(file, start, end) {
@@ -198,6 +274,8 @@ async function lessonPane(pane, file) {
     const checkOut = h('div', {});
     body.replaceChildren(
       p(lesson.job), lesson.analogy && p(`Think of it like: ${lesson.analogy}`, 'hint'), lesson.why && p(`Why it exists: ${lesson.why}`),
+      lesson.concept?.name ? h('article', {}, h('h4', {}, `First understand: ${lesson.concept.name}`), p(lesson.concept.explain)) : '',
+      lesson.predict?.question ? h('article', {}, h('b', {}, 'Guess first (optional)'), p(lesson.predict.question), h('details', {}, h('summary', {}, 'Show answer'), p(lesson.predict.answer))) : '',
       h('small', {}, `Explains ${lesson.coverage}% of the lines. Written by ${lesson.providers.map(x => PROVIDERS[x]?.label || x).join(', ')}.`),
       lesson.unverified.length ? p(`Check these names yourself, they are not in this file: ${lesson.unverified.join(', ')}`, 'warn') : '',
       h('div', {}, lesson.sections.map(s => h('article', {}, h('h4', {}, `Lines ${s.start}–${s.end}: ${s.title}`), codeBlock(file, s.start, s.end), p(s.explain)))),
@@ -210,7 +288,7 @@ async function lessonPane(pane, file) {
         } catch (err) { checkOut.textContent = ''; throw err; }
       }) }, 'Double-check with another AI'), checkOut,
       h('h3', {}, 'Your turn: change it'),
-      p('Make the change in your own copy of the project, run it, then paste your changed code here.'),
+      p('Optional. Make the change in your own copy of the project, run it, then paste your changed code here.'),
       h('div', {}, lesson.missions.map(m => {
         const box = h('textarea', { rows: 4, placeholder: 'Your changed code, or what you did' });
         const result = h('div', {});
@@ -234,7 +312,7 @@ async function lessonPane(pane, file) {
     h('div', {}, write), body,
     h('h3', {}, 'Doubt?'), askForm,
     h('details', { open: false }, h('summary', {}, 'Full code'), codeBlock(file, 1, Math.min(file.lines, 3000))));
-  const saved = await store.get(`file:${L.hash(file.path + '\n' + file.text)}`);
+  const saved = await store.get(L.lessonKey(file));
   if (saved && body.isConnected) { show(saved); write.hidden = true; }
 }
 
@@ -246,13 +324,15 @@ function libraryView() {
     return h('tr', {}, h('td', {}, h('b', {}, l.name), h('br'), h('small', {}, l.version)), what,
       h('td', {}, l.usedIn.length ? l.usedIn.map(x => h('button', { className: 'chip', onclick: () => openFile(x) }, x)) : h('small', {}, 'No direct import found')));
   });
+  const fill = async () => {
+    say('Explaining libraries…');
+    const info = await L.explainLibraries(router, store, repo, libs);
+    for (const [name, cell] of cells) if (info[name]) cell.replaceChildren(p(info[name].what), p(info[name].here, 'hint'));
+    say('Ready.');
+  };
+  if (libs.length && router.ready().length) fill().catch(fail);
   view(h('h2', {}, 'Libraries'),
-    libs.length ? h('button', { onclick: e => busy(e.target, async () => {
-      say('Explaining libraries…');
-      const info = await L.explainLibraries(router, store, repo, libs);
-      for (const [name, cell] of cells) if (info[name]) cell.replaceChildren(p(info[name].what), p(info[name].here, 'hint'));
-      say('Ready.');
-    }) }, 'Explain all libraries') : p('No library list (package.json, requirements.txt, pom.xml, go.mod, Cargo.toml, build.gradle) was found.'),
+    libs.length ? h('button', { onclick: e => busy(e.target, fill) }, 'Explain libraries') : p('No library list (package.json, requirements.txt, pom.xml, go.mod, Cargo.toml, build.gradle) was found.'),
     libs.length ? h('div', { className: 'scroll' }, h('table', {}, h('tr', {}, h('th', {}, 'Library'), h('th', {}, 'What and why'), h('th', {}, 'Used in')), rows)) : null);
 }
 
@@ -260,7 +340,7 @@ async function exportBook() {
   const out = [`# ${repo.name}`, ''];
   let n = 0;
   for (const f of repo.files) {
-    const l = await store.get(`file:${L.hash(f.path + '\n' + f.text)}`);
+    const l = await store.get(L.lessonKey(f));
     if (!l) continue;
     n++;
     out.push(`## ${f.path}`, '', l.job, '', l.why, '');
@@ -277,6 +357,8 @@ $('#github').addEventListener('submit', e => { e.preventDefault(); busy(e.submit
 $('#zip').addEventListener('change', e => { const f = e.target.files[0]; if (f) open_(() => loadZip(f, f.name, window.JSZip)).catch(fail); e.target.value = ''; });
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 $('#settingsBtn').addEventListener('click', () => { settings(); $('#settings').showModal(); });
-$('#home').addEventListener('click', () => { queueOn = false; city?.dispose(); city = null; $('#work').hidden = true; $('#start').hidden = false; say(''); });
+$('#lang').value = local.get('lang', 'English'); L.setLanguage($('#lang').value);
+$('#lang').addEventListener('change', e => { local.set('lang', e.target.value); L.setLanguage(e.target.value); if (repo && !$('#work').hidden) go(tab); });
+$('#home').addEventListener('click', () => { queueOn = false; playing = false; clearTimeout(timer); speechSynthesis?.cancel(); city?.dispose(); city = null; $('#work').hidden = true; $('#start').hidden = false; say(''); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 if (!router.ready().length) { settings(); $('#settings').showModal(); }

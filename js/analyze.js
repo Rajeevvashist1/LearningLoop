@@ -12,7 +12,6 @@ export const wanted = (path, size = 0) =>
 
 const LANG = { js: 'js', jsx: 'js', mjs: 'js', cjs: 'js', ts: 'js', tsx: 'js', vue: 'js', svelte: 'js', py: 'py', java: 'java', kt: 'java', c: 'c', h: 'c', cpp: 'c', cc: 'c', hpp: 'c', go: 'go', rs: 'rs', rb: 'rb', php: 'php', cs: 'cs', dart: 'dart', swift: 'swift', html: 'html', css: 'css', scss: 'css', json: 'data', yml: 'data', yaml: 'data', toml: 'data', xml: 'data', md: 'doc', txt: 'doc' };
 export const langOf = p => LANG[p.split('.').pop().toLowerCase()] || 'other';
-const isCode = p => !['data', 'doc', 'other'].includes(langOf(p));
 
 export function rawImports(path, text) {
   const out = [];
@@ -83,7 +82,8 @@ export function symbols(path, text) {
 }
 
 const ENTRY = /(^|\/)(main|index|app|server|manage|__main__|cli|run)\.(py|js|jsx|ts|tsx|go|rs|java|c|cpp|dart|html)$|(^|\/)\w*(Application|Main)\.(java|kt)$/i;
-const TEST = /(^|\/)(tests?|__tests__|spec|examples?|docs?)(\/)|\.(test|spec)\./i;
+const TEST = /(^|\/)(tests?|__tests__|spec|examples?|docs?|evals?|notebooks?|scripts?|benchmarks?|tools?)(\/)|\.(test|spec)\.|\.ipynb$/i;
+export const isCode = p => !['data', 'doc', 'other'].includes(langOf(p)) && !/(^|\/)(data|processed_data|datasets?|samples?|fixtures)\//i.test(p);
 
 export function pageRank(nodes, edges, rounds = 30) {
   const n = nodes.length || 1;
@@ -116,13 +116,15 @@ export function analyze(files) {
     let score = 0;
     if (isCode(f.path)) {
       score = rank[f.path] * files.length + (entry ? 3 : 0) + Math.min(lines, 400) / 200 + (usedBy[f.path]?.length || 0) * 0.5 + (edges[f.path].length) * 0.2;
+      if (/(^|\/)main\.\w+$/i.test(f.path) && entry) score += 3;
+      if (/__init__\.py$/.test(f.path) && lines < 15) score *= 0.2;
       if (TEST.test(f.path)) score *= 0.2;
       if (langOf(f.path) === 'css') score *= 0.4;
     }
     return { ...f, lang: langOf(f.path), lines, entry, score, symbols: symbols(f.path, f.text), uses: edges[f.path], usedBy: usedBy[f.path] || [] };
   });
   const code = out.filter(f => isCode(f.path)).sort((a, b) => b.score - a.score);
-  const coreCount = Math.min(code.length, Math.max(5, Math.min(30, Math.ceil(code.length * 0.3))));
+  const coreCount = Math.min(code.length, Math.max(5, Math.min(40, Math.ceil(code.length * 0.45))));
   const core = new Set(code.slice(0, coreCount).map(f => f.path));
   for (const f of out) f.core = core.has(f.path);
 
@@ -175,6 +177,9 @@ export function libraries(files) {
     for (const lib of libs.values()) {
       const n = (alias[lib.name.toLowerCase()] || lib.name).toLowerCase();
       const py = n.replace(/-/g, '_');
+      const dotted = n.replace(/-/g, '.');
+      if (dotted !== n && specs.some(s => s.toLowerCase() === dotted || s.toLowerCase().startsWith(dotted + '.'))) lib.usedIn.push(f.path);
+      else
       if (specs.some(s => { const x = s.toLowerCase(); return x === n || x.startsWith(n + '/') || x === py || x.startsWith(py + '.'); })) lib.usedIn.push(f.path);
     }
   }

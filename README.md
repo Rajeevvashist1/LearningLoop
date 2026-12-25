@@ -3,18 +3,17 @@
 Understand any code repository like a book, then change it and build your own.
 
 ## What you get
-- **Project chapter:** what it is, how to run it, how it works, how to rebuild it.
-- **3D map:** every file is a building. Arrows show which file uses which.
-- **Chapters:** important files first, explained block by block next to the real code.
-- **Libraries:** each one, what it is, and which files import it.
-- **Practice:** change tasks for each file, checked by AI.
-- **Progress and book export.**
+- **3D world:** follow one user action through the real files, with subtitles and voice. Or explore every file as islands.
+- **The book:** main files first, then one part per folder. Real code next to every explanation, the study topic behind it, and optional practice.
+- **Project and Libraries:** what it is, how to run it, how to rebuild it.
 
-## Use it
-1. Open the app link: `https://YOUR-USERNAME.github.io/learning-loop/`
-2. To install it: in Chrome or Edge, click the install icon in the address bar.
+## Install (Windows)
+1. Open the **Releases** page of this repository and download `LearningLoop-Setup-x.y.z.exe`.
+2. Run it. Windows may say "unknown publisher" because the app is not code-signed: press **More info**, then **Run anyway**.
 3. Open **AI settings**, paste a key, press **Connect**.
-4. Paste a GitHub link, or choose a ZIP.
+4. Paste a GitHub link or choose a ZIP. Press **Create story**, then **Play**.
+
+The app looks for a new version every time it starts and asks you to restart.
 
 | AI | Key from |
 |---|---|
@@ -28,29 +27,24 @@ Free limits are set by each company and can change. A key from a paid account ca
 
 ### Ollama
 Install it, pull a model, and allow this website to reach it by setting the environment variable
-`OLLAMA_ORIGINS=https://YOUR-USERNAME.github.io` before starting Ollama. Your browser may also ask for permission to reach local devices.
+`OLLAMA_ORIGINS=app://learning-loop` before starting Ollama.
 
-## Put it on GitHub
-1. Sign in at github.com and press **New repository**. Name: `learning-loop`. Choose **Public**. Create it.
-2. Press **uploading an existing file**.
-3. Unzip the project. Open the folder, select everything **inside** it, and drag it into the page. Press **Commit changes**.
-4. Go to **Settings > Pages**. Source: **Deploy from a branch**. Branch: `main`, folder `/ (root)`. **Save**.
-5. Wait a few minutes. The same page shows your app link.
+## Publish a new version
+1. Upload your changed files to this repository.
+2. Raise `"version"` in `package.json` (for example 2.0.1) and commit.
+3. **Actions** builds the installer and puts it under **Releases**. Installed apps update themselves.
 
-## Update it
-Upload the changed file to the same repository and commit. Users get the new version the next time they open the app.
-
-## Run on your computer
+## Run from source
 ```
-npm start      # then open http://localhost:8000
+npm install
+npm start
 npm test
 ```
-Opening `index.html` by double click does not work. Use the command above.
 
 ## Privacy and safety
 - Code you open is sent to the AI services you connect. Free tiers may use it for training. Do not load private or company code.
 - `.env` and key files are never read, but secrets written inside normal code files are sent.
-- Keys are stored in your browser. All `YOUR-USERNAME.github.io` sites share that storage, so host only code you trust there.
+- Keys are stored on your computer inside the app's data, not encrypted. Press Remove in AI settings on a shared computer.
 - The app never runs the code of a repository you open.
 
 ## Limits

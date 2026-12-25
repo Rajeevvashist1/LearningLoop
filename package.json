@@ -1,1 +1,26 @@
-{"name":"learning-loop","version":"1.0.0","private":true,"type":"module","scripts":{"test":"node --test tests/test.mjs","start":"python3 -m http.server 8000"}}
+{
+  "name": "learning-loop",
+  "productName": "Learning Loop",
+  "version": "2.0.0",
+  "description": "Walk through any code repository in 3D, read it like a book, then build your own.",
+  "author": "Rajeev",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.js",
+  "repository": { "type": "git", "url": "https://github.com/Rajeevvashist1/LearningLoop.git" },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/test.mjs",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": { "electron-updater": "^6.8.0" },
+  "devDependencies": { "electron": "^45.0.0", "electron-builder": "^26.0.0" },
+  "build": {
+    "appId": "io.github.rajeevvashist1.learningloop",
+    "productName": "Learning Loop",
+    "files": ["main.js", "index.html", "styles.css", "icon-512.png", "icon-192.png", "icon.svg", "manifest.webmanifest", "js/**", "lib/**", "package.json"],
+    "win": { "target": "nsis", "icon": "icon-512.png" },
+    "nsis": { "oneClick": true, "artifactName": "LearningLoop-Setup-${version}.${ext}" },
+    "publish": { "provider": "github", "owner": "Rajeevvashist1", "repo": "LearningLoop", "releaseType": "release" }
+  }
+}

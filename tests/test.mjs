@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { analyze, libraries, wanted, rawImports } from '../js/analyze.js';
 import { parseGitHubUrl, loadGitHub } from '../js/repo.js';
 import { Router, LimitError, defaultModel } from '../js/llm.js';
-import { splitParts, parseJson, verify, fileLesson } from '../js/lessons.js';
+import { splitParts, parseJson, verify, fileLesson, findLines, basicJourney } from '../js/lessons.js';
 
 test('secrets, binaries and dependencies are never read', () => {
   for (const p of ['.env', 'api/.env.production', 'key.pem', 'node_modules/a/i.js', 'a.png', 'package-lock.json']) assert.equal(wanted(p), false, p);
@@ -100,4 +100,26 @@ test('a finished lesson is never paid for twice', async () => {
   await fileLesson(router, store, file, 'r');
   await fileLesson(router, store, file, 'r');
   assert.equal(calls, 1);
+});
+
+test('a UI file that calls a server route is connected and comes first', () => {
+  const out = analyze([
+    { path: 'app/main.py', text: '@app.post("/query")\ndef query():\n    pass' },
+    { path: 'ui/app.py', text: 'import requests\nurl = f"{base}/query"\nr = requests.post(url)' },
+    { path: 'other.py', text: 'import requests\n# see "/query"\nrequests.get("https://x.com/query-help")' },
+  ]);
+  const ui = out.find(f => f.path === 'ui/app.py');
+  assert.deepEqual(ui.uses, ['app/main.py']);
+  assert.deepEqual(ui.calls.map(c => [c.route, c.line]), [['/query', 2]]);
+  assert.deepEqual(out.find(f => f.path === 'other.py').uses, []);
+  assert.equal(basicJourney({ files: out }).stops[0].file, 'ui/app.py');
+  assert.equal(basicJourney({ files: out }).stops[0].mark, 2);
+});
+
+test('code lines come from the file, not from the AI', () => {
+  const code = 'import x\n\ndef a():\n    y = 1\n    return y\n\ndef b():\n    pass';
+  assert.deepEqual(findLines(code, 'a'), { start: 3, end: 5, mark: 0 });
+  assert.deepEqual(findLines(code, 'a', 'return y'), { start: 3, end: 5, mark: 5 });
+  assert.equal(findLines(code, 'a', 'return made_up').mark, 0);
+  assert.equal(findLines(code, 'nothing').start, 1);
 });

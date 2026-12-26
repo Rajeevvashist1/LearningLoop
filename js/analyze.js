@@ -17,7 +17,11 @@ export function rawImports(path, text) {
   const out = [];
   const all = (re) => { for (const m of text.matchAll(re)) out.push(m.slice(1).find(Boolean)); };
   const lang = langOf(path);
-  if (lang === 'js') all(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g);
+  if (lang === 'js') {
+    all(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g);
+    // Electron opens its first page with loadURL or loadFile, not with an import.
+    for (const m of text.matchAll(/\bload(?:File\(\s*['"]|URL\(\s*['"]app:\/\/[^/'"]+\/)([^'"\n]+\.html)['"]/g)) out.push('./' + m[1]);
+  }
   else if (lang === 'py') {
     for (const m of text.matchAll(/^[ \t]*from[ \t]+([.\w]+)[ \t]+import[ \t]+\(?([\w \t,]+)/gm)) {
       out.push(m[1]);
@@ -102,11 +106,40 @@ export function pageRank(nodes, edges, rounds = 30) {
   return rank;
 }
 
+// A UI file and a server file often talk over HTTP, not through imports.
+export function routes(path, text) {
+  const re = langOf(path) === 'py' ? /^[ \t]*@\w+\.(?:get|post|put|delete|patch|route)\(\s*["'](\/[^"']+)["']/gm
+    : langOf(path) === 'js' ? /\b(?:app|router)\.(?:get|post|put|delete|patch)\(\s*["'`](\/[^"'`]+)["'`]/g : null;
+  return re ? [...new Set([...text.matchAll(re)].map(m => m[1]))].filter(r => r.length > 1) : [];
+}
+
+export function httpLinks(files) {
+  const servers = files.map(f => ({ path: f.path, routes: routes(f.path, f.text) })).filter(s => s.routes.length);
+  const links = [];
+  for (const f of files) {
+    if (!isCode(f.path) || !/\b(requests|httpx|axios)\.\w+\(|\bfetch\(|\baxios\(/.test(f.text)) continue;
+    const lines = f.text.split('\n');
+    for (const s of servers) {
+      if (s.path === f.path) continue;
+      for (const route of s.routes) {
+        // The path must be a whole string ending: "/query", f"{base}/query" or "http://host/query".
+        const esc = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`(?:["'\`]|\\}|:\\d+)${esc}(?:["'\`?])`);
+        const at = lines.findIndex(l => re.test(l) && !/^\s*(#|\/\/|@)/.test(l));
+        if (at >= 0) { links.push({ from: f.path, to: s.path, route, line: at + 1 }); break; }
+      }
+    }
+  }
+  return links;
+}
+
 // files: [{path, text}] -> enriched list in reading order (core files first, starting at entry points).
 export function analyze(files) {
   const paths = new Set(files.map(f => f.path));
   const edges = {};
   for (const f of files) edges[f.path] = [...new Set(rawImports(f.path, f.text).map(s => resolveImport(f.path, s, paths)).filter(Boolean))];
+  const links = httpLinks(files);
+  for (const l of links) if (!edges[l.from].includes(l.to)) edges[l.from].push(l.to);
   const usedBy = {};
   for (const [from, tos] of Object.entries(edges)) for (const t of tos) (usedBy[t] ||= []).push(from);
   const rank = pageRank([...paths], edges);
@@ -121,7 +154,7 @@ export function analyze(files) {
       if (TEST.test(f.path)) score *= 0.2;
       if (langOf(f.path) === 'css') score *= 0.4;
     }
-    return { ...f, lang: langOf(f.path), lines, entry, score, symbols: symbols(f.path, f.text), uses: edges[f.path], usedBy: usedBy[f.path] || [] };
+    return { ...f, lang: langOf(f.path), lines, entry, score, symbols: symbols(f.path, f.text), uses: edges[f.path], usedBy: usedBy[f.path] || [], calls: links.filter(l => l.from === f.path) };
   });
   const code = out.filter(f => isCode(f.path)).sort((a, b) => b.score - a.score);
   const coreCount = Math.min(code.length, Math.max(5, Math.min(40, Math.ceil(code.length * 0.45))));
@@ -130,7 +163,7 @@ export function analyze(files) {
 
   const byPath = new Map(out.map(f => [f.path, f]));
   const order = [], seen = new Set();
-  const queue = out.filter(f => f.core && f.entry).sort((a, b) => a.path.split('/').length - b.path.split('/').length || b.score - a.score).map(f => f.path);
+  const queue = out.filter(f => f.core && f.entry).sort((a, b) => (a.usedBy.length > 0) - (b.usedBy.length > 0) || b.calls.length - a.calls.length || a.path.split('/').length - b.path.split('/').length || b.score - a.score).map(f => f.path);
   const walk = () => {
     while (queue.length) {
       const p = queue.shift();

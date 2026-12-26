@@ -11,41 +11,45 @@
 </head>
 <body>
 <header>
-  <button id="home" class="ghost">Learning Loop</button>
+  <button id="home" class="quiet">Home</button>
+  <b id="title"></b>
+  <nav id="steps" hidden>
+    <button data-step="learn"><i>1</i> Understand</button>
+    <button data-step="map"><i>2</i> Map</button>
+    <button data-step="flow"><i>3</i> Follow</button>
+  </nav>
   <span id="status" role="status"></span>
+  <button id="refresh" class="quiet" hidden>Update from GitHub</button>
   <select id="lang" aria-label="Explanation language"><option>English</option><option>Hinglish</option></select>
-  <button id="settingsBtn">AI settings</button>
+  <button id="settingsBtn" class="quiet">AI settings</button>
 </header>
 
 <main id="start">
-  <h1>Understand any code repository. Then build it yourself.</h1>
+  <h1>Understand a codebase.<br>Then build it yourself.</h1>
   <form id="github" class="row">
-    <input id="url" required placeholder="https://github.com/owner/repository">
+    <input id="url" required aria-label="GitHub link" placeholder="https://github.com/owner/repository">
     <button>Open</button>
   </form>
-  <label class="drop">Or choose a ZIP file of a project <input id="zip" type="file" accept=".zip"></label>
-  <ol>
-    <li>Connect at least one AI in "AI settings".</li>
-    <li>Open a GitHub link or a ZIP.</li>
-    <li>Watch the journey in the 3D world, then read the book at your own speed.</li>
-  </ol>
+  <label class="drop">or choose a ZIP file <input id="zip" type="file" accept=".zip"></label>
+  <div id="saved"></div>
   <p class="hint">Code you open is sent to the AI services you connect. Free tiers may use it for training. Do not load private or company code.</p>
 </main>
 
 <div id="work" hidden>
-  <div class="bar"><h1 id="title"></h1><span id="progress"></span><progress id="bar" value="0" max="1"></progress></div>
-  <nav>
-    <button data-tab="world">3D world</button>
-    <button data-tab="overview">Project</button>
-    <button data-tab="files">Book</button>
-    <button data-tab="libs">Libraries</button>
-  </nav>
-  <main id="view"></main>
+  <section id="stage">
+    <div id="world"></div>
+    <div class="tools">
+      <select id="jump" aria-label="Go to a file"></select>
+      <button id="whole" class="quiet">Whole map</button>
+    </div>
+    <p class="legend"><span class="k core"></span>Main file <span class="k done"></span>Understood <span id="progress"></span></p>
+  </section>
+  <aside id="panel" aria-live="polite"></aside>
 </div>
 
 <dialog id="settings">
   <h2>Connect your AI</h2>
-  <p>One is enough. More means fewer waits: when one hits its limit, the next takes over. Keys stay in this browser.</p>
+  <p>One is enough. More means fewer waits: when one hits its limit, the next takes over. Keys stay on this computer.</p>
   <div id="providers"></div>
   <form method="dialog"><button>Done</button></form>
 </dialog>

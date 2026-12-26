@@ -3,15 +3,16 @@
 Understand any code repository like a book, then change it and build your own.
 
 ## What you get
-- **3D world:** follow one user action through the real files, with subtitles and voice. Or explore every file as islands.
-- **The book:** main files first, then one part per folder. Real code next to every explanation, the study topic behind it, and optional practice.
-- **Project and Libraries:** what it is, how to run it, how to rebuild it.
+One 3D map of the repository, and three steps on it:
+1. **Understand:** what it does, one example and the words to learn first, one card at a time.
+2. **Map:** click a building. What the file does, when it runs, what breaks without it, what you can add, and its code piece by piece.
+3. **Follow:** one user action through the real files. Guess the next file before you see it.
 
 ## Install (Windows)
 1. Open the **Releases** page of this repository and download `LearningLoop-Setup-x.y.z.exe`.
 2. Run it. Windows may say "unknown publisher" because the app is not code-signed: press **More info**, then **Run anyway**.
 3. Open **AI settings**, paste a key, press **Connect**.
-4. Paste a GitHub link or choose a ZIP. Press **Create story**, then **Play**.
+4. Paste a GitHub link or choose a ZIP. Follow steps 1, 2 and 3.
 
 The app looks for a new version every time it starts and asks you to restart.
 

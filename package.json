@@ -1,7 +1,7 @@
 {
   "name": "learning-loop",
   "productName": "Learning Loop",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Walk through any code repository in 3D, read it like a book, then build your own.",
   "author": "Rajeev",
   "license": "MIT",

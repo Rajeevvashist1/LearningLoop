@@ -1,9 +1,9 @@
-// The repository as a 3D world. "Journey": a question travels between stations (files).
-// "All files": folders are islands and every code file is a labelled block.
+// The repository as a 3D map: folders are islands, every code file is a building.
+// The same map stays on screen for every step; the app only moves the camera and the colours.
 import * as THREE from '../lib/three.module.js';
 import { OrbitControls } from '../lib/OrbitControls.js';
 
-const COLOR = { screen: 0x5b8cff, door: 0xffb020, guard: 0xff6b6b, brain: 0xb58cff, search: 0x2dd4bf, storage: 0x8a93a6, writer: 0x4ade80, tool: 0xf472b6 };
+const TONE = { core: 0xffb020, other: 0x56628a, done: 0x2fbf71, on: 0x6f8bff };
 
 function stage(host) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -53,83 +53,7 @@ function stage(host) {
   return { renderer, scene, camera, controls, label, clickable, dispose };
 }
 
-// A simple shape for each kind of job, so it can be recognised without reading.
-function shape(kind) {
-  const mat = new THREE.MeshStandardMaterial({ color: COLOR[kind], roughness: 0.45 });
-  const mesh = (g, x = 0, y = 0) => { const m = new THREE.Mesh(g, mat); m.position.set(x, y, 0); return m; };
-  const g = new THREE.Group();
-  if (kind === 'screen') g.add(mesh(new THREE.BoxGeometry(2.6, 1.7, 0.2), 0, 1.6), mesh(new THREE.BoxGeometry(0.3, 0.7, 0.3), 0, 0.4));
-  else if (kind === 'door') g.add(mesh(new THREE.TorusGeometry(1.2, 0.25, 12, 32, Math.PI), 0, 0.9), mesh(new THREE.BoxGeometry(0.5, 0.9, 0.5), -1.2, 0.45), mesh(new THREE.BoxGeometry(0.5, 0.9, 0.5), 1.2, 0.45));
-  else if (kind === 'guard') g.add(mesh(new THREE.OctahedronGeometry(1.3), 0, 1.5));
-  else if (kind === 'brain') g.add(mesh(new THREE.IcosahedronGeometry(1.25, 1), 0, 1.5));
-  else if (kind === 'search') g.add(mesh(new THREE.TorusGeometry(0.9, 0.22, 12, 32), 0, 1.8), mesh(new THREE.BoxGeometry(0.3, 1.1, 0.3), 0, 0.5));
-  else if (kind === 'storage') for (let i = 0; i < 3; i++) g.add(mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.55, 28), 0, 0.4 + i * 0.75));
-  else if (kind === 'writer') g.add(mesh(new THREE.ConeGeometry(0.9, 2.4, 24), 0, 1.4));
-  else g.add(mesh(new THREE.BoxGeometry(1.7, 1.7, 1.7), 0, 1.1));
-  return g;
-}
-
-export function buildJourney(host, stops, { onPick }) {
-  const s = stage(host);
-  const PER_ROW = 4;
-  // Snake path: left to right, then right to left, so the order is easy to follow.
-  const at = i => { const row = Math.floor(i / PER_ROW), col = i % PER_ROW; return new THREE.Vector3((row % 2 ? PER_ROW - 1 - col : col) * 10, 0, row * 18); };
-  const pads = [], models = [];
-  stops.forEach((stop, i) => {
-    const p = at(i);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.5, 40), new THREE.MeshStandardMaterial({ color: 0x222b47 }));
-    pad.position.copy(p); pad.userData.id = i; s.scene.add(pad); pads.push(pad);
-    const model = shape(stop.kind); model.position.copy(p); model.position.y = 0.25; s.scene.add(model); models.push(model);
-    model.children.forEach(c => { c.userData.id = i; });
-    const board = s.label(`${i + 1}. ${stop.title}`, stop.file.split('/').pop());
-    board.position.set(p.x, 4.6, p.z); s.scene.add(board);
-    if (i) {
-      const curve = new THREE.LineCurve3(at(i - 1).setY(0.3), at(i).setY(0.3));
-      s.scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 1, 0.14, 8), new THREE.MeshBasicMaterial({ color: 0x46548a })));
-    }
-  });
-  const packet = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
-  const tag = s.label('Your request', '', 4);
-  s.scene.add(packet, tag);
-  s.clickable([...pads, ...models.flatMap(m => m.children)], onPick);
-
-  const rows = Math.ceil(stops.length / PER_ROW) || 1;
-  const middle = new THREE.Vector3((Math.min(stops.length, PER_ROW) - 1) * 5, 0, (rows - 1) * 9);
-  let active = 0, from = at(0), started = 0, follow = true;
-  s.controls.addEventListener('start', () => { follow = false; });
-  const home = () => { follow = false; s.controls.target.copy(middle); const d = Math.max(30, rows * 16); s.camera.position.set(middle.x, d * 0.9, middle.z + d); };
-  s.controls.target.copy(at(0)); s.camera.position.set(0, 11, 15);
-  packet.position.copy(at(0)).setY(2.8);
-
-  s.renderer.setAnimationLoop(t => {
-    // The fourth dimension is time: the request really travels from the last stop to this one.
-    const k = Math.min(1, (t - started) / 1400), ease = k * k * (3 - 2 * k);
-    packet.position.lerpVectors(from, at(active), ease);
-    packet.position.y = 3 + Math.sin(Math.PI * ease) * 3 + Math.sin(t / 300) * 0.2;
-    packet.position.z += 2.2;
-    tag.position.copy(packet.position); tag.position.y += 1.1;
-    models.forEach((m, i) => {
-      m.rotation.y = i === active ? Math.sin(t / 600) * 0.5 : 0;
-      m.scale.setScalar(i === active ? 1.15 + Math.sin(t / 250) * 0.05 : 1);
-      pads[i].material.color.setHex(i === active ? 0x4a5ba0 : i < active ? 0x2c3d5e : 0x222b47);
-    });
-    if (follow) {
-      const p = at(active);
-      s.controls.target.lerp(p.clone().setY(1.5), 0.07);
-      // Narrow screens need the camera further back.
-      const far = Math.max(1, 1.4 / s.camera.aspect);
-      s.camera.position.lerp(new THREE.Vector3(p.x, 11 * far, p.z + 15 * far), 0.05);
-    }
-    s.controls.update(); s.renderer.render(s.scene, s.camera);
-  });
-
-  return {
-    count: stops.length, home, dispose: s.dispose,
-    go(i) { if (i !== active) { from = at(active); active = i; started = performance.now(); } follow = true; },
-  };
-}
-
-export function buildAll(host, files, { isDone, onOpen }) {
+export function buildMap(host, files, { onPick, isDone }) {
   const s = stage(host);
   const groups = new Map();
   for (const f of files) {
@@ -137,27 +61,73 @@ export function buildAll(host, files, { isDone, onOpen }) {
     if (!groups.has(dir)) groups.set(dir, []);
     groups.get(dir).push(f);
   }
-  const blocks = [], wide = Math.max(34, Math.sqrt(files.length) * 10);
+  const blocks = new Map(), wide = Math.max(34, Math.sqrt(files.length) * 13);
+  const few = files.length <= 60;
   let x = 0, z = 0, deep = 0, maxX = 0;
   for (const [dir, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
-    const cols = Math.ceil(Math.sqrt(list.length)), w = cols * 6, d = Math.ceil(list.length / cols) * 5 + 2;
+    const cols = Math.ceil(Math.sqrt(list.length)), w = Math.max(cols * 7, 8), d = Math.ceil(list.length / cols) * 7 + 2;
     if (x && x + w > wide) { x = 0; z += deep + 4; deep = 0; }
-    const land = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), new THREE.MeshStandardMaterial({ color: 0x1c2338 }));
+    const land = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), new THREE.MeshStandardMaterial({ color: 0x1a2136 }));
     land.position.set(x + w / 2, -0.2, z + d / 2); s.scene.add(land);
-    const sign = s.label(dir, '', Math.min(9, w + 1)); sign.position.set(x + w / 2, 0.8, z + d + 0.8); s.scene.add(sign);
+    const sign = s.label(dir, '', Math.min(9, w)); sign.position.set(x + w / 2, 0.6, z + d + 0.9); s.scene.add(sign);
     list.forEach((f, i) => {
-      const h = Math.max(0.6, Math.log2(f.lines + 1) * 0.45);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(2.4, h, 2.4), new THREE.MeshStandardMaterial({ color: isDone(f.path) ? 0x2fbf71 : f.core ? 0xffb020 : 0x5b8cff }));
-      const px = x + 3 + (i % cols) * 6, pz = z + 3 + Math.floor(i / cols) * 5;
-      b.position.set(px, h / 2, pz); b.userData.id = f.path; s.scene.add(b); blocks.push(b);
-      const board = s.label(f.path.split('/').pop(), '', 5.4); board.position.set(px, h + 0.9 + (i % 2) * 0.5, pz); s.scene.add(board);
+      const h = Math.max(0.8, Math.log2(f.lines + 1) * 0.5);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.8, h, 2.8), new THREE.MeshStandardMaterial({ roughness: 0.5 }));
+      const px = x + 3.5 + (i % cols) * 7, pz = z + 3.5 + Math.floor(i / cols) * 7;
+      mesh.position.set(px, h / 2, pz); mesh.userData.id = f.path; s.scene.add(mesh);
+      const board = s.label(f.path.split('/').pop(), '', 5.6); board.position.set(px, h + 1 + (i % 2) * 0.7, pz); s.scene.add(board);
+      blocks.set(f.path, { mesh, board, core: f.core, top: new THREE.Vector3(px, h, pz) });
     });
     x += w + 4; deep = Math.max(deep, d); maxX = Math.max(maxX, x);
   }
-  const middle = new THREE.Vector3(maxX / 2, 0, (z + deep) / 2), span = Math.max(maxX, z + deep, 16);
-  const home = () => { s.controls.target.copy(middle); s.camera.position.set(middle.x, span * 0.55, middle.z + span * 0.75); };
-  home();
-  s.clickable(blocks, onOpen);
-  s.renderer.setAnimationLoop(() => { s.controls.update(); s.renderer.render(s.scene, s.camera); });
-  return { count: blocks.length, home, dispose: s.dispose };
+  const middle = new THREE.Vector3((maxX - 4) / 2, 0, (z + deep) / 2), span = Math.max(maxX, z + deep, 16);
+
+  // The yellow ball and its arc show one file handing work to the next.
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+  ball.visible = false; s.scene.add(ball);
+  let arc = null, curve = null, started = 0, selected = '', marked = new Set(), goal = null;
+  const paint = () => {
+    for (const [path, b] of blocks) {
+      const on = path === selected || marked.has(path);
+      b.mesh.material.color.setHex(on ? TONE.on : isDone(path) ? TONE.done : b.core ? TONE.core : TONE.other);
+      b.mesh.material.emissive.setHex(on ? 0x223377 : 0x000000);
+      b.board.visible = on || (marked.size === 0 && (few || b.core));
+    }
+  };
+  const clearArc = () => { if (arc) { s.scene.remove(arc); arc.geometry.dispose(); arc.material.dispose(); arc = null; } curve = null; ball.visible = false; };
+  const look = (point, distance) => { goal = { target: point.clone(), eye: new THREE.Vector3(point.x, distance * 0.75, point.z + distance * 0.85) }; };
+  // Narrow panels need the camera further back.
+  const far = () => Math.max(1, 1.3 / s.camera.aspect);
+  // Far enough that the whole width and depth fit inside the panel.
+  const home = () => {
+    const half = Math.tan(camera.fov * Math.PI / 360), w = maxX + 2, d = z + deep + 2;
+    look(middle.clone().setZ(middle.z + d * 0.08), (Math.max(w / (2 * half * camera.aspect), d * 0.7 / (2 * half)) + d * 0.3) / 1.1);
+  };
+  const camera = s.camera;
+  s.controls.addEventListener('start', () => { goal = null; });
+  paint(); home(); s.camera.position.copy(goal.eye); s.controls.target.copy(goal.target);
+  s.clickable([...blocks.values()].map(b => b.mesh), onPick);
+  s.renderer.setAnimationLoop(t => {
+    if (goal) { s.camera.position.lerp(goal.eye, 0.08); s.controls.target.lerp(goal.target, 0.08); if (s.camera.position.distanceTo(goal.eye) < 0.05) goal = null; }
+    if (curve) ball.position.copy(curve.getPoint(((t - started) % 1800) / 1800));
+    s.controls.update(); s.renderer.render(s.scene, s.camera);
+  });
+
+  return {
+    count: blocks.size, dispose: s.dispose, repaint: paint,
+    overview() { selected = ''; marked = new Set(); clearArc(); paint(); home(); },
+    select(path) { marked = new Set(); clearArc(); selected = blocks.has(path) ? path : ''; paint(); const b = blocks.get(path); if (b) look(b.top, 28 * far()); },
+    mark(paths) { selected = ''; clearArc(); marked = new Set(paths.filter(p => blocks.has(p))); paint(); home(); },
+    travel(from, to) {
+      this.select(to || from);
+      const a = blocks.get(from), b = blocks.get(to);
+      if (!a || !b || a === b) return;
+      marked = new Set([from]); paint();
+      const mid = a.top.clone().lerp(b.top, 0.5); mid.y += 8;
+      curve = new THREE.QuadraticBezierCurve3(a.top, mid, b.top);
+      arc = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.14, 8), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+      s.scene.add(arc); ball.visible = true; started = performance.now();
+      look(a.top.clone().lerp(b.top, 0.5), Math.max(24, a.top.distanceTo(b.top) * 1.5) * far());
+    },
+  };
 }

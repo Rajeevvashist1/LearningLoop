@@ -1,5 +1,3 @@
-# Builds the Windows installer and publishes it under Releases.
-# To ship an update: change "version" in package.json and upload your changes.
 name: Release app
 on:
   push:
